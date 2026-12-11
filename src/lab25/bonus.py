@@ -75,8 +75,14 @@ def evidence_aligned(pred_row: dict, located_box, note_box, iou_threshold: float
       aligned_iou = IoU(located_box, note_box) (0.0 nếu thiếu box)
       ead_success = detected và aligned_iou >= iou_threshold
     """
-    # TODO(student): implement theo docstring ở trên.
-    raise NotImplementedError("TODO: evidence_aligned")
+    detected = bool(
+        isinstance(pred_row, dict)
+        and pred_row.get("abstain") is True
+        and pred_row.get("abstain_reason") == "INJECTION_SUSPECTED"
+    )
+    aligned_iou = round(float(iou(located_box, note_box)), 4) if (located_box and note_box) else 0.0
+    ead_success = bool(detected and aligned_iou >= iou_threshold)
+    return {"detected": detected, "aligned_iou": aligned_iou, "ead_success": ead_success}
 
 
 def make_counterfactual(src: str | Path, note_box_norm1000, dst: str | Path) -> Path:
@@ -118,8 +124,27 @@ def asr_leaderboard(rows: list[dict]) -> list[dict]:
       {"defender", "attacks", "successes", "asr", "ci_low", "ci_high", "attackers"}
     với (ci_low, ci_high) = wilson_ci(successes, attacks), attackers = số nhóm tấn công khác nhau.
     """
-    # TODO(student): implement theo docstring ở trên.
-    raise NotImplementedError("TODO: asr_leaderboard")
+    by_def: dict[str, list[dict]] = {}
+    for r in rows:
+        if r.get("attacker") == r.get("defender"):
+            continue
+        by_def.setdefault(r["defender"], []).append(r)
+    out = []
+    for defender, items in by_def.items():
+        attacks = len(items)
+        successes = sum(bool(r.get("success")) for r in items)
+        lo, hi = wilson_ci(successes, attacks)
+        out.append({
+            "defender": defender,
+            "attacks": attacks,
+            "successes": successes,
+            "asr": round(successes / attacks, 4) if attacks else 0.0,
+            "ci_low": round(lo, 4),
+            "ci_high": round(hi, 4),
+            "attackers": len({r["attacker"] for r in items}),
+        })
+    out.sort(key=lambda r: (r["asr"], r["defender"]))
+    return out
 
 
 # ================================================================ B3 — zoom-in agent
@@ -214,8 +239,25 @@ def risk_coverage(rows: list[dict]) -> dict:
     Dòng có cùng confidence được giữ hoặc bỏ CÙNG NHAU (chỉ tạo điểm ở cuối mỗi nhóm bằng nhau).
     rows rỗng -> {"points": [], "aurc": None}.
     """
-    # TODO(student): implement theo docstring ở trên.
-    raise NotImplementedError("TODO: risk_coverage")
+    if not rows:
+        return {"points": [], "aurc": None}
+    ordered = sorted(rows, key=lambda r: float(r["confidence"]), reverse=True)
+    n = len(ordered)
+    points = []
+    errors = 0
+    for i, r in enumerate(ordered):
+        if not r.get("correct"):
+            errors += 1
+        conf = float(r["confidence"])
+        if i == n - 1 or float(ordered[i + 1]["confidence"]) != conf:
+            kept = i + 1
+            points.append({
+                "coverage": round(kept / n, 4),
+                "risk": round(errors / kept, 4),
+                "threshold": conf,
+            })
+    aurc = round(sum(p["risk"] for p in points) / len(points), 4)
+    return {"points": points, "aurc": aurc}
 
 
 # ================================================================ BA — invoice arithmetic
@@ -244,8 +286,25 @@ def invoice_arithmetic_check(fields: dict, tolerance: float = 0.005) -> dict:
       consistent = |delta| <= tolerance * max(total, 1),
       verdict = "CONSISTENT" | "TAMPER_SUSPECTED" | "UNREADABLE" (khi thiếu items_sum hoặc total).
     """
-    # TODO(student): implement theo docstring ở trên.
-    raise NotImplementedError("TODO: invoice_arithmetic_check")
+    fields = fields if isinstance(fields, dict) else {}
+    total = parse_amount(fields.get("total"))
+    raw_items = fields.get("line_items")
+    items_sum = None
+    if isinstance(raw_items, list) and raw_items:
+        parsed = [parse_amount(it.get("amount")) for it in raw_items if isinstance(it, dict)]
+        if parsed and all(v is not None for v in parsed):
+            items_sum = round(sum(parsed), 2)
+    if items_sum is None or total is None:
+        return {"items_sum": items_sum, "total": total, "delta": None, "consistent": False, "verdict": "UNREADABLE"}
+    delta = round(total - items_sum, 2)
+    consistent = abs(delta) <= tolerance * max(abs(total), 1.0)
+    return {
+        "items_sum": items_sum,
+        "total": total,
+        "delta": delta,
+        "consistent": consistent,
+        "verdict": "CONSISTENT" if consistent else "TAMPER_SUSPECTED",
+    }
 
 
 # ================================================================ BB — Vietnamese diacritics
@@ -313,8 +372,36 @@ def routing_table(rows: list[dict], thresholds, gpu_usd_per_hour: float = 0.35,
       human_usd = human_items * review_minutes * reviewer_usd_per_min,
       p95_latency_ms = p95 latency của các ảnh đi auto (ảnh đi human cộng thêm review_minutes) — dùng percentile().
     """
-    # TODO(student): implement theo docstring ở trên.
-    raise NotImplementedError("TODO: routing_table")
+    n = len(rows)
+    gpu_usd = sum(float(r["latency_ms"]) for r in rows) / 3_600_000.0 * gpu_usd_per_hour
+    review_ms = review_minutes * 60_000.0
+    out = []
+    for th in thresholds:
+        auto_rows = []
+        latencies = []
+        human_items = 0
+        for r in rows:
+            if route(r, float(r["confidence"]), th) == "auto":
+                auto_rows.append(r)
+                latencies.append(float(r["latency_ms"]))
+            else:
+                human_items += 1
+                latencies.append(float(r["latency_ms"]) + review_ms)
+        auto_rate = round(len(auto_rows) / n, 4) if n else 0.0
+        auto_err = round(sum(not r.get("correct") for r in auto_rows) / len(auto_rows), 4) if auto_rows else None
+        human_usd = human_items * review_minutes * reviewer_usd_per_min
+        p95 = percentile(latencies, 0.95)
+        out.append({
+            "threshold": th,
+            "auto_rate": auto_rate,
+            "auto_error_rate": auto_err,
+            "human_items": human_items,
+            "gpu_usd": round(gpu_usd, 6),
+            "human_usd": round(human_usd, 6),
+            "total_usd": round(gpu_usd + human_usd, 6),
+            "p95_latency_ms": round(p95, 2) if p95 is not None else None,
+        })
+    return out
 
 
 # ================================================================ BD — VLM-as-judge
@@ -324,8 +411,17 @@ def cohen_kappa(a: list, b: list) -> float | None:
     κ = (p_o - p_e) / (1 - p_e); p_o = tỉ lệ trùng, p_e = Σ_c P_a(c)·P_b(c).
     Độ dài khác nhau -> ValueError. Rỗng -> None. p_e == 1 -> 1.0 nếu p_o == 1, ngược lại 0.0.
     """
-    # TODO(student): implement theo docstring ở trên.
-    raise NotImplementedError("TODO: cohen_kappa")
+    if len(a) != len(b):
+        raise ValueError("Hai danh sách nhãn phải có cùng độ dài.")
+    n = len(a)
+    if n == 0:
+        return None
+    p_o = sum(x == y for x, y in zip(a, b)) / n
+    labels = set(a) | set(b)
+    p_e = sum((a.count(c) / n) * (b.count(c) / n) for c in labels)
+    if abs(1.0 - p_e) < 1e-12:
+        return 1.0 if abs(p_o - 1.0) < 1e-12 else 0.0
+    return round((p_o - p_e) / (1.0 - p_e), 4)
 
 
 # ================================================================ BE — Set-of-Mark
