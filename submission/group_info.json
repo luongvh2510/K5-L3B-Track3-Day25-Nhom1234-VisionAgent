@@ -1,9 +1,7 @@
 {
-  "group_name": "TODO",
+  "group_name": "Nhom1234",
   "members": [
-    {"name": "TODO", "student_id": "TODO", "role": "Infra & Sweep Lead"},
-    {"name": "TODO", "student_id": "TODO", "role": "Data & Probe Lead"},
-    {"name": "TODO", "student_id": "TODO", "role": "Core Pipeline Lead"},
-    {"name": "TODO", "student_id": "TODO", "role": "Stress Test & QA Lead"}
+    {"name": "Nguyen Trong Nghia", "student_id": "2A202603835", "role": "Infra & Probe/Sweep Lead"},
+    {"name": "Vo Hong Luong", "student_id": "2A202603839", "role": "Core Pipeline & Stress/QA Lead"}
   ]
 }
