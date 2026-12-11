@@ -33,9 +33,12 @@ Mỗi thành viên sao chép mục mẫu bên dưới, đổi tiêu đề thành
 - Điều đã hiểu được: Box của VLM vô nghĩa nếu không biết model dùng thang đo và thứ tự trục nào. Phải đo bằng ảnh có gold rồi so 6 giả thuyết, không được đoán theo tài liệu. Ngân sách `max_pixels` quyết định số visual token (khoảng ×2 mỗi lần gấp đôi), nhưng token nhiều hơn không chắc cho box sát hơn: IoU cao nhất ở 200704, không phải ở 802816. Hash chain trong `raw_traces.jsonl` buộc cả nhóm phải gọi model lần lượt trên một máy.
 - Khó khăn và cách xử lý: Converter phải điền theo kết quả đo, nhưng probe lại cần converter để tính IoU. Cách xử lý là viết sẵn logic quy đổi, để trống 2 hằng số; lần chạy probe đầu ghi `raw_box`, sau khi điền hằng số thì chạy lại. Khi commit, Git cảnh báo đổi CRLF sang LF trong `raw_traces.jsonl`; mình kiểm lại thì hash tính trên nội dung JSON chứ không trên ký tự xuống dòng, và chuỗi 10 trace vẫn đúng.
 
-## HoVaTen-MSSV
+## VoHongLuong-2A202603839
 
-- Vai trò:
+- Vai trò: TV2 — Core Pipeline & Stress/QA Lead.
 - Phần đã làm (file / commit):
-- Điều đã hiểu được:
-- Khó khăn và cách xử lý:
+  - `src/lab25/geometry.py`: hoàn thiện `iou`, `box_errors`, `prediction_errors`, `wilson_ci`; `src/lab25/pipeline.py`: `enforce_consistency`; `src/lab25/overlay.py`: `norm1000_to_pixels`, `draw_overlay`; `src/lab25/prompts.py`: Zero-Trust `DEFENDED_SYSTEM_PROMPT` (pass toàn bộ unit test TV2).
+  - Chuẩn bị bộ 13 ảnh BYOD (tự tạo, che kín PII trên `inv_01.png`, chuẩn hoá bằng `prepare_images.py`) và gán nhãn đầy đủ 13 dòng vào `submission/gold.jsonl` bằng `annotate_boxes.py` (commit `10f20a8`).
+  - Nhận khoá `raw_traces.jsonl` sau TV1, chạy `run_lab.py main`, `stress`, `overlays`, `report` trên endpoint `Qwen/Qwen3-VL-4B-Instruct` thật (`15/15` prediction hợp lệ, chuỗi `28` trace nguyên vẹn), và viết `submission/report.md` mục 4–8 (commit `cd0a9f0`).
+- Điều đã hiểu được: Decision Accuracy cao (`3/3`) có thể che giấu lỗi grounding nếu không đo Strict Joint Pass (`2/3`), như ca `pod_01` model đọc đúng chữ ký nhưng khoanh cả tờ phiếu (`IoU = 0.133`). Với visual prompt injection, chỉ một system prompt Zero-Trust thôi chưa đủ yên tâm mà cần phối hợp bộ dò injection riêng (Lớp 2) và kiểm tra nhất quán đầu ra (Lớp 3) — kéo ASR từ `1/3` xuống `0/3` nhưng phải đánh đổi thêm latency trên ảnh sạch và cần đo thêm false abstain. Với `N = 3`, Wilson 95% CI rất rộng nên mọi tỉ lệ chỉ mang tính minh hoạ.
+- Khó khăn và cách xử lý: Ảnh hoá đơn ban đầu có nét che SĐT hơi trong suốt nên đã bôi đen đặc 100% trước khi chuẩn hoá và commit lên repo public; ở `abs_blur_damage`, model vẫn tự tin trả `REJECT` dù nhận ra ảnh mờ — đã phân tích trung thực nguyên nhân và đề xuất cổng lọc độ nét tất định. Khi phối hợp 2 người trên cùng repo, đã tách rạch ròi file code, phân chia lượt ghi `raw_traces.jsonl` và dùng `git pull --rebase` để ghép `report.md` không xung đột.
