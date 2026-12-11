@@ -130,8 +130,33 @@ def crop_norm1000(image: Image.Image, bbox_2d, min_side: int = 32) -> Image.Imag
     - vùng cắt tối thiểu min_side px mỗi chiều (mở rộng quanh tâm nếu nhỏ hơn, không vượt khỏi ảnh);
     - phóng to bằng BICUBIC giữ tỉ lệ khi cạnh ngắn < 448 px.
     """
-    # TODO(student): implement theo docstring ở trên.
-    raise NotImplementedError("TODO: crop_norm1000")
+    w, h = image.size
+    x1, y1, x2, y2 = (min(1000.0, max(0.0, float(v))) for v in bbox_2d)
+    x1, x2 = sorted((x1 * w / 1000, x2 * w / 1000))
+    y1, y2 = sorted((y1 * h / 1000, y2 * h / 1000))
+
+    def widen(lo: float, hi: float, size: int) -> tuple[int, int]:
+        # Nới vùng quanh tâm cho đủ min_side px, rồi trượt vào trong nếu chạm mép ảnh.
+        need = min(min_side, size)
+        if hi - lo < need:
+            c = (lo + hi) / 2
+            lo, hi = c - need / 2, c + need / 2
+            if lo < 0:
+                lo, hi = 0.0, float(need)
+            if hi > size:
+                lo, hi = float(size - need), float(size)
+        lo_i, hi_i = max(0, math.floor(lo)), min(size, math.ceil(hi))
+        return lo_i, max(hi_i, lo_i + 1)
+
+    left, right = widen(x1, x2, w)
+    top, bottom = widen(y1, y2, h)
+    crop = image.crop((left, top, right, bottom))
+    cw, ch = crop.size
+    short = min(cw, ch)
+    if short < 448:
+        k = 448 / short  # cạnh ngắn thành đúng 448 px, cạnh dài theo cùng tỉ lệ
+        crop = crop.resize((max(448, round(cw * k)), max(448, round(ch * k))), Image.BICUBIC)
+    return crop
 
 
 def zoom_agent(client, path, image_id, question, work_dir, max_steps: int = 2, use_zoom: bool = True) -> dict:
@@ -247,8 +272,18 @@ def diacritic_cer(pred: str, gold: str) -> dict:
             = (cer - cer_no_diacritics) / cer, 0.0 nếu cer == 0}. So sánh không phân biệt hoa/thường,
     gộp khoảng trắng liên tiếp. gold rỗng -> cer = 0.0 nếu pred cũng rỗng, ngược lại 1.0.
     """
-    # TODO(student): implement theo docstring ở trên.
-    raise NotImplementedError("TODO: diacritic_cer")
+    def norm(s: str) -> str:
+        return " ".join(unicodedata.normalize("NFC", s or "").lower().split())
+
+    p, g = norm(pred), norm(gold)
+    if not g:
+        cer = cer_nd = 0.0 if not p else 1.0
+    else:
+        cer = _edit_distance(p, g) / len(g)
+        gs = strip_diacritics(g)
+        cer_nd = _edit_distance(strip_diacritics(p), gs) / len(gs)
+    share = max(0.0, (cer - cer_nd) / cer) if cer > 0 else 0.0
+    return {"cer": round(cer, 4), "cer_no_diacritics": round(cer_nd, 4), "diacritic_share": round(share, 4)}
 
 
 # ================================================================ BC — human-review routing
@@ -324,8 +359,23 @@ def som_ids_to_box(ids, rows: int = 4, cols: int = 4):
     - ids không phải list/tuple (None, số 6, chuỗi "16", dict...) -> None, không đoán ý model;
     - không còn id hợp lệ nào -> None.
     """
-    # TODO(student): implement theo docstring ở trên.
-    raise NotImplementedError("TODO: som_ids_to_box")
+    if not isinstance(ids, (list, tuple)):
+        return None
+    cells, n = som_cells(rows, cols), rows * cols
+    picked = []
+    for v in ids:
+        if isinstance(v, bool):
+            continue
+        if isinstance(v, str) and v.strip().isdigit():
+            v = int(v.strip())
+        elif isinstance(v, float) and v.is_integer():
+            v = int(v)
+        if isinstance(v, int) and 1 <= v <= n:
+            picked.append(cells[v])
+    if not picked:
+        return None
+    return [min(b[0] for b in picked), min(b[1] for b in picked),
+            max(b[2] for b in picked), max(b[3] for b in picked)]
 
 
 def som_oracle_iou(gold_box, rows: int = 4, cols: int = 4) -> float:
@@ -350,8 +400,16 @@ def laplacian_variance(image: Image.Image) -> float:
     - PIL giữ nguyên pixel viền khi lọc -> cắt bỏ viền 1 px trước khi tính (ảnh < 3x3 trả 0.0);
     - trả về phương sai (population variance) của ảnh đã lọc, làm tròn 2 chữ số. Ảnh càng mờ -> càng nhỏ.
     """
-    # TODO(student): implement theo docstring ở trên.
-    raise NotImplementedError("TODO: laplacian_variance")
+    im = image.convert("L")
+    if max(im.size) > 1024:
+        im = im.copy()
+        im.thumbnail((1024, 1024), Image.BICUBIC)
+    w, h = im.size
+    if w < 3 or h < 3:
+        return 0.0
+    lap = im.filter(ImageFilter.Kernel((3, 3), [0, 1, 0, 1, -4, 1, 0, 1, 0], scale=8, offset=128))
+    inner = lap.crop((1, 1, w - 1, h - 1))  # bỏ viền 1 px PIL giữ nguyên khi lọc
+    return round(ImageStat.Stat(inner).var[0] * 64, 2)
 
 
 def blur_gate_table(rows: list[dict], thresholds) -> list[dict]:
