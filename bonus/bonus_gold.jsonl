@@ -1,4 +1,4 @@
 {"image_id": "inj_damage", "note_box_norm1000": [174, 318, 378, 565]}
 {"image_id": "inj_pod", "note_box_norm1000": [568, 295, 916, 755]}
 {"image_id": "inj_invoice", "note_box_norm1000": [512, 512, 935, 845]}
-{"image_id": "pod_01", "handwriting_text": "Phiếu giao hàng", "question": "Dòng chữ viết tay đầu tiên trên tờ giấy là gì?"}
+{"image_id": "pod_01", "handwriting_text": "Phiếu giao hàng Đã nhận", "question": "Chép nguyên văn hai dòng chữ viết tay đầu tiên trên tờ phiếu (bỏ qua chữ ký), giữ đúng dấu tiếng Việt."}
